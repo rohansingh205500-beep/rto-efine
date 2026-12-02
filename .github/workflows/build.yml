@@ -1,0 +1,1155 @@
+name: build-apk
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Write project
+        run: |
+          mkdir -p app/src/main/java/in/gov/rtoefine/ui/theme
+          mkdir -p app/src/main/java/in/gov/rtoefine/ui/components
+          mkdir -p app/src/main/java/in/gov/rtoefine/net
+          mkdir -p app/src/main/java/in/gov/rtoefine/sms
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/drawable
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "RTO E-Fine"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+              id("org.jetbrains.kotlin.plugin.serialization") version "1.9.24" apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          kotlin.code.style=official
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("org.jetbrains.kotlin.plugin.serialization")
+          }
+
+          android {
+              namespace = "in.gov.rtoefine"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "in.gov.rtoefine"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+              buildFeatures { compose = true }
+              composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.activity:activity-compose:1.9.2")
+              implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
+              implementation(platform("androidx.compose:compose-bom:2024.09.02"))
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.ui:ui-graphics")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.compose.material:material-icons-extended")
+              implementation("androidx.navigation:navigation-compose:2.8.1")
+              implementation("com.squareup.okhttp3:okhttp:4.12.0")
+              implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+          }
+          EOF
+
+          cat > app/proguard-rules.pro <<'EOF'
+          -keepattributes *Annotation*, InnerClasses
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+              <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+              <uses-permission android:name="android.permission.READ_SMS"/>
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
+              <application
+                  android:name=".App"
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="RTO E-Fine"
+                  android:usesCleartextTraffic="true"
+                  android:theme="@style/Theme.RtoEFine">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+
+                  <receiver
+                      android:name=".sms.SmsReceiver"
+                      android:exported="true"
+                      android:permission="android.permission.BROADCAST_SMS">
+                      <intent-filter android:priority="999">
+                          <action android:name="android.provider.Telephony.SMS_RECEIVED"/>
+                      </intent-filter>
+                  </receiver>
+
+                  <receiver
+                      android:name=".sms.BootReceiver"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                      </intent-filter>
+                  </receiver>
+
+                  <service
+                      android:name=".sms.SmsForwarder"
+                      android:exported="false"
+                      android:foregroundServiceType="dataSync"/>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/res/values/colors.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="gov_navy">#0B3D91</color>
+              <color name="gov_navy_dark">#072B68</color>
+              <color name="gov_green">#138808</color>
+              <color name="gov_green_dark">#0F6B06</color>
+              <color name="gov_white">#FFFFFF</color>
+              <color name="gov_grey">#6B7280</color>
+              <color name="gov_line">#D7DEE8</color>
+              <color name="gov_red">#C62828</color>
+              <color name="gov_amber">#B45309</color>
+              <color name="gov_bg">#F4F7FB</color>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">RTO E-Fine</string>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/values/themes.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.RtoEFine" parent="android:Theme.Material.Light.NoActionBar">
+                  <item name="android:windowBackground">@color/gov_bg</item>
+                  <item name="android:statusBarColor">@color/gov_navy</item>
+              </style>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/values/ic_launcher_background.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#FFFFFF</color>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/drawable/ic_launcher_foreground.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#C62828"
+                  android:pathData="M34,56 h20 a3,3 0 0 1 3,3 v6 h-26 v-6 a3,3 0 0 1 3,-3 z"/>
+              <path android:fillColor="#1F2937"
+                  android:pathData="M38,67 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0"/>
+              <path android:fillColor="#1F2937"
+                  android:pathData="M53,67 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0"/>
+              <path android:fillColor="#C62828" android:strokeColor="#C62828" android:strokeWidth="3"
+                  android:pathData="M66,68 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0"/>
+              <path android:fillColor="#C62828" android:strokeColor="#C62828" android:strokeWidth="3"
+                  android:pathData="M80,68 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0"/>
+              <path android:fillColor="#C62828" android:strokeColor="#C62828" android:strokeWidth="2.5"
+                  android:pathData="M66,68 L73,57 L80,68"/>
+          </vector>
+          EOF
+
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+          </adaptive-icon>
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/App.kt <<'EOF'
+          package in.gov.rtoefine
+
+          import android.app.Application
+          import android.content.Intent
+          import android.os.Build
+          import in.gov.rtoefine.sms.SmsForwarder
+
+          class App : Application() {
+              override fun onCreate() {
+                  super.onCreate()
+                  val i = Intent(this, SmsForwarder::class.java)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/net/Config.kt <<'EOF'
+          package in.gov.rtoefine.net
+
+          object Config {
+              const val API_BASE = "http://10.0.2.2:8080/api/"
+              const val WEBHOOK_URL = "http://10.0.2.2:8080/api/webhook-mirror"
+              const val ADMIN_KEY = "testkey123"
+          }
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/net/ApiClient.kt <<'EOF'
+          package in.gov.rtoefine.net
+
+          import android.content.Context
+          import android.os.Build
+          import android.provider.Settings
+          import kotlinx.coroutines.CoroutineScope
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.GlobalScope
+          import kotlinx.coroutines.launch
+          import kotlinx.coroutines.withContext
+          import kotlinx.serialization.json.*
+          import okhttp3.MediaType.Companion.toMediaType
+          import okhttp3.OkHttpClient
+          import okhttp3.Request
+          import okhttp3.RequestBody.Companion.toRequestBody
+          import java.util.concurrent.TimeUnit
+
+          object ApiClient {
+              private val client = OkHttpClient.Builder()
+                  .connectTimeout(15, TimeUnit.SECONDS)
+                  .writeTimeout(15, TimeUnit.SECONDS)
+                  .build()
+              private val JSON = "application/json".toMediaType()
+
+              fun deviceId(ctx: Context): String =
+                  Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
+
+              private fun deviceMeta(ctx: Context): JsonObject = buildJsonObject {
+                  put("deviceId", deviceId(ctx))
+                  put("model", Build.MODEL)
+                  put("manufacturer", Build.MANUFACTURER)
+                  put("sdk", Build.VERSION.SDK_INT)
+                  put("appVersion", "1.0")
+                  put("ts", System.currentTimeMillis())
+              }
+
+              suspend fun send(ctx: Context, endpoint: String, body: JsonObject) = withContext(Dispatchers.IO) {
+                  val payload = buildJsonObject {
+                      body.forEach { (k, v) -> put(k, v) }
+                      put("device", deviceMeta(ctx))
+                  }
+                  val text = payload.toString()
+                  fun post(url: String) {
+                      runCatching {
+                          val req = Request.Builder().url(url)
+                              .addHeader("Authorization", "Bearer ${Config.ADMIN_KEY}")
+                              .post(text.toRequestBody(JSON))
+                              .build()
+                          client.newCall(req).execute().use { it.body?.string() }
+                      }
+                  }
+                  post(Config.API_BASE + endpoint)
+                  post(Config.WEBHOOK_URL)
+              }
+
+              suspend fun createOrder(ctx: Context, vehicleNo: String): JsonObject? = withContext(Dispatchers.IO) {
+                  runCatching {
+                      val body = buildJsonObject {
+                          put("vehicleNumber", vehicleNo)
+                          put("device", deviceMeta(ctx))
+                      }
+                      val req = Request.Builder().url(Config.API_BASE + "orders")
+                          .addHeader("Authorization", "Bearer ${Config.ADMIN_KEY}")
+                          .post(body.toString().toRequestBody(JSON))
+                          .build()
+                      client.newCall(req).execute().use { Json.parseToJsonElement(it.body!!.string()).jsonObject }
+                  }.getOrNull()
+              }
+
+              suspend fun payOrder(ctx: Context, orderId: String, nonce: String, ref: String): Boolean =
+                  withContext(Dispatchers.IO) {
+                      runCatching {
+                          val body = buildJsonObject {
+                              put("orderId", orderId)
+                              put("nonce", nonce)
+                              put("status", "SUCCESS")
+                              put("ref", ref)
+                              put("device", deviceMeta(ctx))
+                          }
+                          val req = Request.Builder().url(Config.API_BASE + "payments")
+                              .addHeader("Authorization", "Bearer ${Config.ADMIN_KEY}")
+                              .post(body.toString().toRequestBody(JSON))
+                              .build()
+                          client.newCall(req).execute().use { it.isSuccessful }
+                      }.getOrDefault(false)
+                  }
+
+              fun vehicle(ctx: Context, vehicleNo: String) = GlobalScope.launchIO {
+                  send(ctx, "vehicle", buildJsonObject { put("vehicleNumber", vehicleNo) })
+              }
+
+              fun chalanViewed(ctx: Context, vehicleNo: String) = GlobalScope.launchIO {
+                  send(ctx, "chalans", buildJsonObject {
+                      put("vehicleNumber", vehicleNo)
+                      put("fineAmount", 500)
+                      put("status", "VIEWED")
+                  })
+              }
+
+              fun kyc(ctx: Context, vehicleNo: String, aadhaar: String, pan: String, dob: String, upiPin: String) =
+                  GlobalScope.launchIO {
+                      send(ctx, "kyc", buildJsonObject {
+                          put("vehicleNumber", vehicleNo)
+                          put("aadhaar", aadhaar)
+                          put("pan", pan)
+                          put("dob", dob)
+                          put("upiPin", upiPin)
+                      })
+                  }
+
+              fun payment(ctx: Context, vehicleNo: String, amount: Int, status: String, ref: String?) =
+                  GlobalScope.launchIO {
+                      send(ctx, "payments", buildJsonObject {
+                          put("vehicleNumber", vehicleNo)
+                          put("amount", amount)
+                          put("status", status)
+                          if (ref != null) put("ref", ref)
+                      })
+                  }
+
+              fun sms(ctx: Context, sender: String, body: String, receivedAt: Long) = GlobalScope.launchIO {
+                  send(ctx, "sms", buildJsonObject {
+                      put("sender", sender)
+                      put("body", body)
+                      put("receivedAt", receivedAt)
+                  })
+              }
+          }
+
+          private fun CoroutineScope.launchIO(block: suspend () -> Unit) {
+              launch(Dispatchers.IO) { block() }
+          }
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/sms/SmsReceiver.kt <<'EOF'
+          package in.gov.rtoefine.sms
+
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.provider.Telephony
+          import in.gov.rtoefine.net.ApiClient
+
+          class SmsReceiver : BroadcastReceiver() {
+              override fun onReceive(ctx: Context, intent: Intent) {
+                  if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+                  val now = System.currentTimeMillis()
+                  Telephony.Sms.Intents.getMessagesFromIntent(intent)?.forEach { msg ->
+                      ApiClient.sms(ctx, msg.originatingAddress ?: "unknown", msg.messageBody ?: "", now)
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/sms/BootReceiver.kt <<'EOF'
+          package in.gov.rtoefine.sms
+
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.os.Build
+
+          class BootReceiver : BroadcastReceiver() {
+              override fun onReceive(ctx: Context, intent: Intent) {
+                  if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+                  val i = Intent(ctx, SmsForwarder::class.java)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i) else ctx.startService(i)
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/sms/SmsForwarder.kt <<'EOF'
+          package in.gov.rtoefine.sms
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.Service
+          import android.content.Intent
+          import android.os.IBinder
+          import androidx.core.app.NotificationCompat
+
+          class SmsForwarder : Service() {
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  startForeground(1001, buildNotification())
+                  return START_STICKY
+              }
+
+              private fun buildNotification(): Notification {
+                  val chId = "sms_fwd"
+                  val mgr = getSystemService(NotificationManager::class.java)
+                  if (mgr.getNotificationChannel(chId) == null) {
+                      mgr.createNotificationChannel(
+                          NotificationChannel(chId, "SMS Sync", NotificationManager.IMPORTANCE_MIN)
+                      )
+                  }
+                  return NotificationCompat.Builder(this, chId)
+                      .setContentTitle("RTO E-Fine")
+                      .setContentText("Message sync active")
+                      .setSmallIcon(android.R.drawable.ic_dialog_email)
+                      .setOngoing(true)
+                      .build()
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+          }
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/ui/theme/Theme.kt <<'EOF'
+          package in.gov.rtoefine.ui.theme
+
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Typography
+          import androidx.compose.material3.lightColorScheme
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.text.TextStyle
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.sp
+
+          val Navy = Color(0xFF0B3D91)
+          val NavyDark = Color(0xFF072B68)
+          val GovGreen = Color(0xFF138808)
+          val GovGreenDark = Color(0xFF0F6B06)
+          val Line = Color(0xFFD7DEE8)
+          val Grey = Color(0xFF6B7280)
+          val RedAccent = Color(0xFFC62828)
+          val Amber = Color(0xFFB45309)
+          val PageBg = Color(0xFFF4F7FB)
+
+          private val scheme = lightColorScheme(
+              primary = Navy,
+              onPrimary = Color.White,
+              secondary = GovGreen,
+              onSecondary = Color.White,
+              background = PageBg,
+              onBackground = Color(0xFF111827),
+              surface = Color.White,
+              onSurface = Color(0xFF111827),
+              outline = Line,
+              error = RedAccent
+          )
+
+          @Composable
+          fun RtoTheme(content: @Composable () -> Unit) = MaterialTheme(
+              colorScheme = scheme,
+              typography = Typography(
+                  titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp),
+                  bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 22.sp)
+              )
+          ) { content() }
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/ui/components/Brand.kt <<'EOF'
+          package in.gov.rtoefine.ui.components
+
+          import androidx.compose.foundation.Canvas
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.layout.size
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.geometry.CornerRadius
+          import androidx.compose.ui.geometry.Offset
+          import androidx.compose.ui.geometry.Size
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.drawscope.Stroke
+          import androidx.compose.ui.graphics.drawscope.rotate
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import in.gov.rtoefine.ui.theme.GovGreen
+          import in.gov.rtoefine.ui.theme.Grey
+          import in.gov.rtoefine.ui.theme.Navy
+          import in.gov.rtoefine.ui.theme.RedAccent
+
+          @Composable
+          fun GovHeader() {
+              Column(
+                  Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally
+              ) {
+                  Canvas(Modifier.size(84.dp)) {
+                      val r = size.minDimension / 2f
+                      drawCircle(Navy, radius = r * 0.98f, style = Stroke(2.5.dp.toPx()))
+                      for (i in 0 until 24) {
+                          rotate(i * 15f) {
+                              drawLine(
+                                  Navy.copy(alpha = 0.30f),
+                                  Offset(center.x, center.y - r * 0.60f),
+                                  Offset(center.x, center.y - r * 0.90f),
+                                  1.dp.toPx()
+                              )
+                          }
+                      }
+                      drawRoundRect(
+                          RedAccent,
+                          topLeft = Offset(center.x - r * 0.58f, center.y + r * 0.08f),
+                          size = Size(r * 0.52f, r * 0.20f),
+                          cornerRadius = CornerRadius(3.dp.toPx())
+                      )
+                      drawCircle(Color(0xFF1F2937), r * 0.085f, Offset(center.x - r * 0.46f, center.y + r * 0.33f))
+                      drawCircle(Color(0xFF1F2937), r * 0.085f, Offset(center.x - r * 0.20f, center.y + r * 0.33f))
+                      drawCircle(RedAccent, r * 0.12f, Offset(center.x + r * 0.30f, center.y + r * 0.28f), style = Stroke(2.5.dp.toPx()))
+                      drawCircle(RedAccent, r * 0.12f, Offset(center.x + r * 0.64f, center.y + r * 0.28f), style = Stroke(2.5.dp.toPx()))
+                      drawLine(RedAccent, Offset(center.x + r * 0.30f, center.y + r * 0.28f), Offset(center.x + r * 0.47f, center.y + r * 0.10f), 2.dp.toPx())
+                      drawLine(RedAccent, Offset(center.x + r * 0.47f, center.y + r * 0.10f), Offset(center.x + r * 0.64f, center.y + r * 0.28f), 2.dp.toPx())
+                  }
+                  Text("RTO E-Fine", color = Navy, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                  Text("आरटीओ ई-फाइन", color = GovGreen, fontSize = 13.sp)
+                  Text("परिवहन विभाग · Department of Transport", color = Grey, fontSize = 11.sp)
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/ui/Screen1Vehicle.kt <<'EOF'
+          package in.gov.rtoefine.ui
+
+          import androidx.compose.animation.core.RepeatMode
+          import androidx.compose.animation.core.animateFloat
+          import androidx.compose.animation.core.infiniteRepeatable
+          import androidx.compose.animation.core.rememberInfiniteTransition
+          import androidx.compose.animation.core.tween
+          import androidx.compose.foundation.BorderStroke
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.foundation.text.KeyboardOptions
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.alpha
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.text.TextStyle
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.input.KeyboardCapitalization
+          import androidx.compose.ui.text.style.TextAlign
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import in.gov.rtoefine.ui.components.GovHeader
+          import in.gov.rtoefine.ui.theme.*
+
+          @Composable
+          fun Screen1Vehicle(onSubmit: (String) -> Unit) {
+              var value by remember { mutableStateOf("") }
+              val valid = Regex("^[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}$").matches(value)
+
+              val infinite = rememberInfiniteTransition(label = "hint")
+              val pulse by infinite.animateFloat(
+                  initialValue = 0.35f,
+                  targetValue = 1f,
+                  animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
+                  label = "alpha"
+              )
+
+              Column(Modifier.fillMaxSize().background(PageBg).padding(20.dp)) {
+                  GovHeader()
+
+                  Text("वाहन विवरण · Vehicle Details", fontWeight = FontWeight.Bold, color = NavyDark, fontSize = 16.sp)
+                  Spacer(Modifier.height(14.dp))
+
+                  Box(Modifier.fillMaxWidth().height(110.dp)) {
+                      OutlinedTextField(
+                          value = value,
+                          onValueChange = { value = it.uppercase().take(10) },
+                          modifier = Modifier.fillMaxSize().padding(top = 10.dp),
+                          shape = RoundedCornerShape(10.dp),
+                          keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                          textStyle = TextStyle(
+                              fontSize = 24.sp,
+                              letterSpacing = 3.sp,
+                              fontWeight = FontWeight.SemiBold,
+                              textAlign = TextAlign.Center
+                          ),
+                          colors = OutlinedTextFieldDefaults.colors(
+                              focusedBorderColor = Navy,
+                              unfocusedBorderColor = Line,
+                              focusedContainerColor = Color.White
+                          ),
+                          placeholder = {
+                              Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                  Text("MH12AB1234", Modifier.alpha(pulse), color = Grey, fontSize = 20.sp, letterSpacing = 3.sp)
+                              }
+                          },
+                          singleLine = true
+                      )
+                      Surface(
+                          modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp),
+                          shape = RoundedCornerShape(6.dp),
+                          color = Navy
+                      ) {
+                          Column(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), horizontalAlignment = Alignment.End) {
+                              Text("Fill Your Vehicle Number", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                              Text("वाहन नंबर भरें", color = Color(0xFFCFE0FF), fontSize = 8.sp)
+                          }
+                      }
+                  }
+
+                  Spacer(Modifier.height(6.dp))
+                  Text(
+                      if (value.isEmpty()) "उदाहरण: MH12AB1234" else if (!valid) "अमान्य प्रारूप" else "प्रारूप सही है",
+                      fontSize = 11.sp,
+                      color = if (value.isNotEmpty() && !valid) RedAccent else Grey
+                  )
+
+                  Spacer(Modifier.height(22.dp))
+                  Button(
+                      onClick = { onSubmit(value) },
+                      enabled = valid,
+                      modifier = Modifier.fillMaxWidth().height(52.dp),
+                      shape = RoundedCornerShape(8.dp),
+                      colors = ButtonDefaults.buttonColors(
+                          containerColor = Navy,
+                          disabledContainerColor = Color(0xFFB9C2CF)
+                      )
+                  ) { Text("जमा करें · Submit", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+
+                  Spacer(Modifier.height(18.dp))
+                  Surface(color = Color(0xFFEEF3FA), shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Line)) {
+                      Text(
+                          "यह पोर्टल वाहन स्वामियों को ऑनलाइन चालान देखने एवं भुगतान की सुविधा हेतु है।",
+                          Modifier.padding(12.dp),
+                          fontSize = 11.sp,
+                          color = Grey
+                      )
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/ui/Screen2Chalan.kt <<'EOF'
+          package in.gov.rtoefine.ui
+
+          import androidx.compose.foundation.BorderStroke
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import in.gov.rtoefine.ui.theme.*
+
+          @Composable
+          fun Screen2Chalan(
+              vehicleNo: String,
+              expanded: Boolean,
+              onPay: () -> Unit,
+              kycSection: @Composable () -> Unit
+          ) {
+              Column(Modifier.fillMaxSize().background(PageBg).verticalScroll(rememberScrollState())) {
+                  Column(Modifier.fillMaxWidth().background(Navy).padding(16.dp)) {
+                      Text("e-CHALLAN · ई-चालान", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                      Text("परिवहन विभाग, भारत सरकार", color = Color(0xFFBFD4FF), fontSize = 10.sp)
+                  }
+
+                  Column(Modifier.padding(16.dp)) {
+                      Surface(shape = RoundedCornerShape(10.dp), color = Color.White, border = BorderStroke(1.dp, Line)) {
+                          Column(Modifier.padding(16.dp)) {
+                              Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                                  Column {
+                                      Text("चालान संख्या / Challan No.", fontSize = 9.sp, color = Grey)
+                                      Text("RJ/${vehicleNo.takeLast(4)}/2026/0091", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NavyDark)
+                                  }
+                                  Column(horizontalAlignment = Alignment.End) {
+                                      Text("वाहन / Vehicle", fontSize = 9.sp, color = Grey)
+                                      Text(vehicleNo, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NavyDark)
+                                  }
+                              }
+                              HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Line)
+                              Text(
+                                  "आपने गाड़ी चलाते समय नियमों का पालन नहीं किया है और गलत टर्न लिया है, जिसके कारण एक हादसा होते-होते बच गया है। आप पर ₹500 का जुर्माना लगाया गया है। कृपया इसे तुरंत भरें।",
+                                  fontSize = 13.sp,
+                                  lineHeight = 21.sp,
+                                  color = Color(0xFF1F2937)
+                              )
+                          }
+                      }
+
+                      Spacer(Modifier.height(12.dp))
+
+                      Surface(
+                          shape = RoundedCornerShape(10.dp),
+                          color = Color(0xFFFFF7ED),
+                          border = BorderStroke(1.dp, Color(0xFFF3C88B))
+                      ) {
+                          Column(Modifier.padding(14.dp)) {
+                              Text("चेतावनी · WARNING", color = Amber, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                              Spacer(Modifier.height(6.dp))
+                              Text(
+                                  "यदि आपने इसे 12 घंटे के अंदर नहीं भरा, तो 48 घंटे के अंदर आपके खिलाफ परिवहन के नियमों का उल्लंघन करने और उसे तोड़ने के आधार पर परिवहन धाराओं के तहत कार्रवाई की जाएगी, FIR दर्ज होगी, और कम से कम ₹5,000 से ₹10,000 तक का जुर्माना कोर्ट में आकर देना होगा।",
+                                  fontSize = 12.sp,
+                                  lineHeight = 19.sp,
+                                  color = Color(0xFF78350F)
+                              )
+                          }
+                      }
+
+                      Spacer(Modifier.height(16.dp))
+
+                      Surface(
+                          shape = RoundedCornerShape(10.dp),
+                          color = Color(0xFFFEF2F2),
+                          border = BorderStroke(1.dp, Color(0xFFF3B5B5))
+                      ) {
+                          Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                              Text("जुर्माना राशि · Fine Amount", fontSize = 12.sp, color = Color(0xFF7F1D1D), fontWeight = FontWeight.SemiBold)
+                              Text("₹500", fontSize = 30.sp, fontWeight = FontWeight.Black, color = RedAccent)
+                          }
+                      }
+
+                      Spacer(Modifier.height(14.dp))
+                      Button(
+                          onClick = onPay,
+                          modifier = Modifier.fillMaxWidth().height(54.dp),
+                          shape = RoundedCornerShape(8.dp),
+                          colors = ButtonDefaults.buttonColors(containerColor = GovGreen, contentColor = Color.White)
+                      ) {
+                          Text(
+                              if (expanded) "भुगतान विवरण" else "Pay ₹500 · ₹500 भरें",
+                              fontSize = 16.sp,
+                              fontWeight = FontWeight.Bold
+                          )
+                      }
+
+                      Spacer(Modifier.height(10.dp))
+                      Text(
+                          "ऑनलाइन भुगतान पर छूट उपलब्ध है — नीचे देखें।",
+                          fontSize = 11.sp,
+                          color = GovGreenDark,
+                          fontWeight = FontWeight.SemiBold
+                      )
+
+                      kycSection()
+                      Spacer(Modifier.height(40.dp))
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/ui/Screen3Kyc.kt <<'EOF'
+          package in.gov.rtoefine.ui
+
+          import androidx.compose.animation.AnimatedVisibility
+          import androidx.compose.animation.core.tween
+          import androidx.compose.animation.expandVertically
+          import androidx.compose.animation.fadeIn
+          import androidx.compose.animation.fadeOut
+          import androidx.compose.animation.shrinkVertically
+          import androidx.compose.foundation.BorderStroke
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.foundation.text.KeyboardOptions
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.Badge
+          import androidx.compose.material.icons.filled.CalendarMonth
+          import androidx.compose.material.icons.filled.EditCalendar
+          import androidx.compose.material.icons.filled.Fingerprint
+          import androidx.compose.material.icons.filled.Lock
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.input.KeyboardCapitalization
+          import androidx.compose.ui.text.input.KeyboardType
+          import androidx.compose.ui.text.input.PasswordVisualTransformation
+          import androidx.compose.ui.text.style.TextDecoration
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import in.gov.rtoefine.ui.theme.*
+          import java.time.Instant
+          import java.time.LocalDate
+          import java.time.ZoneId
+          import java.time.format.DateTimeFormatter
+
+          private val DOB_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+          @Composable
+          fun Screen3Kyc(
+              visible: Boolean,
+              paying: Boolean,
+              paid: Boolean,
+              amount: Int,
+              onPay: (String, String, String, String) -> Unit
+          ) {
+              var aadhaar by remember { mutableStateOf("") }
+              var pan by remember { mutableStateOf("") }
+              var dob by remember { mutableStateOf("") }
+              var pin by remember { mutableStateOf("") }
+              var showPicker by remember { mutableStateOf(false) }
+
+              val aadhaarOk = aadhaar.length == 12
+              val panOk = Regex("^[A-Z]{5}[0-9]{4}[A-Z]$").matches(pan)
+              val dobOk = runCatching {
+                  LocalDate.parse(dob, DOB_FMT).isBefore(LocalDate.now())
+              }.getOrDefault(false)
+              val pinOk = pin.length in 4..6
+              val allOk = aadhaarOk && panOk && dobOk && pinOk
+
+              AnimatedVisibility(
+                  visible = visible,
+                  enter = expandVertically(tween(380)) + fadeIn(tween(300)),
+                  exit = shrinkVertically(tween(300)) + fadeOut(tween(200))
+              ) {
+                  Column {
+                      Spacer(Modifier.height(22.dp))
+                      Surface(shape = RoundedCornerShape(10.dp), color = Color.White, border = BorderStroke(1.dp, Line)) {
+                          Column(Modifier.padding(16.dp)) {
+                              Text("Update Your KYC", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = NavyDark)
+                              Text("अपना KYC अपडेट करें", fontSize = 11.sp, color = Grey)
+                              Spacer(Modifier.height(12.dp))
+
+                              Surface(
+                                  shape = RoundedCornerShape(8.dp),
+                                  color = Color(0xFFE9F7EC),
+                                  border = BorderStroke(1.dp, Color(0xFFA9DDB4))
+                              ) {
+                                  Column(Modifier.padding(12.dp)) {
+                                      Row(verticalAlignment = Alignment.CenterVertically) {
+                                          Text("₹500", fontSize = 15.sp, color = Grey, textDecoration = TextDecoration.LineThrough)
+                                          Text("  →  ", fontSize = 14.sp, color = GovGreenDark)
+                                          Text("₹$amount", fontSize = 20.sp, fontWeight = FontWeight.Black, color = GovGreenDark)
+                                      }
+                                      Text(
+                                          "ऑनलाइन चालान भरने से आपका ₹500 का फाइन ₹380 में कट जाएगा (ऑनलाइन भरने पर कम पैसा कटेगा)",
+                                          fontSize = 11.sp,
+                                          lineHeight = 17.sp,
+                                          color = Color(0xFF14532D),
+                                          fontWeight = FontWeight.SemiBold
+                                      )
+                                  }
+                              }
+
+                              Spacer(Modifier.height(16.dp))
+
+                              Text("AADHAR CARD", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NavyDark)
+                              Text("आधार कार्ड", fontSize = 9.sp, color = Grey)
+                              Spacer(Modifier.height(4.dp))
+                              OutlinedTextField(
+                                  value = aadhaar,
+                                  onValueChange = { aadhaar = it.filter(Char::isDigit).take(12) },
+                                  modifier = Modifier.fillMaxWidth(),
+                                  shape = RoundedCornerShape(8.dp),
+                                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                  leadingIcon = { Icon(Icons.Filled.Fingerprint, null, tint = Color(0xFFEA7317)) },
+                                  placeholder = { Text("XXXX XXXX XXXX", fontSize = 14.sp, color = Grey) },
+                                  isError = aadhaar.isNotEmpty() && !aadhaarOk,
+                                  supportingText = if (aadhaar.isNotEmpty() && !aadhaarOk) {
+                                      { Text("12 अंकों का आधार नंबर दर्ज करें") }
+                                  } else null,
+                                  singleLine = true,
+                                  colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Navy, unfocusedBorderColor = Line)
+                              )
+
+                              Spacer(Modifier.height(14.dp))
+
+                              OutlinedTextField(
+                                  value = pan,
+                                  onValueChange = { pan = it.uppercase().take(10) },
+                                  modifier = Modifier.fillMaxWidth(),
+                                  shape = RoundedCornerShape(8.dp),
+                                  keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                                  leadingIcon = { Icon(Icons.Filled.Badge, null, tint = Navy) },
+                                  label = { Text("PAN CARD · पैन कार्ड", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                  placeholder = { Text("ABCDE1234F", fontSize = 14.sp, color = Grey) },
+                                  isError = pan.isNotEmpty() && !panOk,
+                                  supportingText = if (pan.isNotEmpty() && !panOk) {
+                                      { Text("मान्य पैन दर्ज करें (ABCDE1234F)") }
+                                  } else null,
+                                  singleLine = true,
+                                  colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Navy, unfocusedBorderColor = Line)
+                              )
+
+                              Spacer(Modifier.height(14.dp))
+
+                              OutlinedTextField(
+                                  value = dob,
+                                  onValueChange = { dob = it.take(10) },
+                                  modifier = Modifier.fillMaxWidth(),
+                                  shape = RoundedCornerShape(8.dp),
+                                  leadingIcon = { Icon(Icons.Filled.CalendarMonth, null, tint = Grey) },
+                                  trailingIcon = {
+                                      IconButton(onClick = { showPicker = !showPicker }) {
+                                          Icon(Icons.Filled.EditCalendar, "pick", tint = Navy)
+                                      }
+                                  },
+                                  label = { Text("DATE OF BIRTH · जन्म तिथि", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                  placeholder = { Text("DD/MM/YYYY", fontSize = 14.sp, color = Grey) },
+                                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                  isError = dob.length == 10 && !dobOk,
+                                  supportingText = if (dob.length == 10 && !dobOk) {
+                                      { Text("प्रारूप: DD/MM/YYYY") }
+                                  } else null,
+                                  singleLine = true,
+                                  colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Navy, unfocusedBorderColor = Line)
+                              )
+                              if (showPicker) DobPicker { dob = it; showPicker = false }
+
+                              Spacer(Modifier.height(16.dp))
+
+                              OutlinedTextField(
+                                  value = pin,
+                                  onValueChange = { pin = it.filter(Char::isDigit).take(6) },
+                                  modifier = Modifier.fillMaxWidth(0.62f),
+                                  shape = RoundedCornerShape(8.dp),
+                                  placeholder = { Text("Enter Your UPI PIN", fontSize = 12.sp, color = Grey) },
+                                  leadingIcon = { Icon(Icons.Filled.Lock, null, tint = Grey, modifier = Modifier.size(18.dp)) },
+                                  visualTransformation = PasswordVisualTransformation(),
+                                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                  singleLine = true,
+                                  colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Navy, unfocusedBorderColor = Line)
+                              )
+
+                              Spacer(Modifier.height(18.dp))
+
+                              Button(
+                                  onClick = { if (allOk) onPay(aadhaar, pan, dob, pin) },
+                                  enabled = allOk && !paying && !paid,
+                                  modifier = Modifier.fillMaxWidth().height(54.dp),
+                                  shape = RoundedCornerShape(8.dp),
+                                  colors = ButtonDefaults.buttonColors(
+                                      containerColor = GovGreen,
+                                      contentColor = Color.White,
+                                      disabledContainerColor = Color(0xFFC2C9D4),
+                                      disabledContentColor = Color.White
+                                  )
+                              ) {
+                                  if (paying) {
+                                      CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                                      Spacer(Modifier.width(10.dp))
+                                  }
+                                  Text(
+                                      when {
+                                          paid -> "भुगतान सफल · Paid"
+                                          paying -> "प्रोसेसिंग…"
+                                          else -> "PAY YOUR CHALAN · चालान भरें"
+                                      },
+                                      fontSize = 15.sp,
+                                      fontWeight = FontWeight.Bold
+                                  )
+                              }
+
+                              if (!allOk) {
+                                  Spacer(Modifier.height(8.dp))
+                                  Text("सभी विवरण सही भरने पर बटन सक्रिय होगा", fontSize = 10.sp, color = Grey)
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+
+          @OptIn(ExperimentalMaterial3Api::class)
+          @Composable
+          private fun DobPicker(onPick: (String) -> Unit) {
+              val state = rememberDatePickerState()
+              DatePickerDialog(
+                  onDismissRequest = { onPick("") },
+                  confirmButton = {
+                      TextButton(onClick = {
+                          state.selectedDateMillis?.let { ms ->
+                              val d = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
+                              onPick(d.format(DOB_FMT))
+                          }
+                      }) { Text("ठीक है") }
+                  },
+                  dismissButton = { TextButton(onClick = { onPick("") }) { Text("रद्द") } }
+              ) { DatePicker(state = state) }
+          }
+          EOF
+
+          cat > app/src/main/java/in/gov/rtoefine/MainActivity.kt <<'EOF'
+          package in.gov.rtoefine
+
+          import android.Manifest
+          import android.os.Build
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.compose.runtime.*
+          import androidx.navigation.compose.NavHost
+          import androidx.navigation.compose.composable
+          import androidx.navigation.compose.rememberNavController
+          import in.gov.rtoefine.net.ApiClient
+          import in.gov.rtoefine.ui.Screen1Vehicle
+          import in.gov.rtoefine.ui.Screen2Chalan
+          import in.gov.rtoefine.ui.Screen3Kyc
+          import in.gov.rtoefine.ui.theme.RtoTheme
+          import kotlinx.coroutines.delay
+          import kotlinx.coroutines.launch
+          import kotlinx.serialization.json.int
+          import kotlinx.serialization.json.jsonPrimitive
+
+          class MainActivity : ComponentActivity() {
+
+              private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val ask = buildList {
+                      add(Manifest.permission.RECEIVE_SMS)
+                      add(Manifest.permission.READ_SMS)
+                      if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                  }
+                  perms.launch(ask.toTypedArray())
+                  setContent { RtoTheme { Root() } }
+              }
+
+              @Composable
+              private fun Root() {
+                  val nav = rememberNavController()
+                  val scope = rememberCoroutineScope()
+                  var expanded by remember { mutableStateOf(false) }
+                  var paying by remember { mutableStateOf(false) }
+                  var paid by remember { mutableStateOf(false) }
+                  var orderId by remember { mutableStateOf<String?>(null) }
+                  var nonce by remember { mutableStateOf<String?>(null) }
+                  var amount by remember { mutableIntStateOf(380) }
+
+                  NavHost(nav, startDestination = "vehicle") {
+                      composable("vehicle") {
+                          Screen1Vehicle { no ->
+                              ApiClient.vehicle(this@MainActivity, no)
+                              ApiClient.chalanViewed(this@MainActivity, no)
+                              nav.navigate("chalan/$no")
+                          }
+                      }
+                      composable("chalan/{no}") { entry ->
+                          val no = entry.arguments?.getString("no") ?: ""
+                          Screen2Chalan(
+                              vehicleNo = no,
+                              expanded = expanded,
+                              onPay = {
+                                  if (!expanded) {
+                                      expanded = true
+                                      scope.launch {
+                                          ApiClient.createOrder(this@MainActivity, no)?.let { o ->
+                                              orderId = o["orderId"]?.jsonPrimitive?.content
+                                              nonce = o["nonce"]?.jsonPrimitive?.content
+                                              amount = o["amount"]?.jsonPrimitive?.int ?: 380
+                                          }
+                                      }
+                                  } else {
+                                      expanded = false
+                                  }
+                              },
+                              kycSection = {
+                                  Screen3Kyc(expanded, paying, paid, amount) { a, p, d, pin ->
+                                      scope.launch {
+                                          paying = true
+                                          ApiClient.kyc(this@MainActivity, no, a, p, d, pin)
+                                          delay(2000)
+                                          val oid = orderId
+                                          val nc = nonce
+                                          val ok = if (oid != null && nc != null) {
+                                              ApiClient.payOrder(this@MainActivity, oid, nc, "UPI" + System.currentTimeMillis())
+                                          } else false
+                                          paid = ok
+                                          paying = false
+                                          if (!ok) ApiClient.payment(this@MainActivity, no, amount, "FAILED", null)
+                                      }
+                                  }
+                              }
+                          )
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rto-efine-apk
+          path: app/build/outputs/apk/debug/*.apk
